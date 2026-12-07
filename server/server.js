@@ -89,6 +89,58 @@ app.use(
 app.get('/api/me', (req, res) => {
     res.json(req.user);
 });
+app.get('/api/authors', async (req, res) => {
+    const authors = await Author.find().sort({ name: 1 });
+    res.json(authors);
+});
+
+app.get('/api/authors/:id', validateId, async (req, res) => {
+    const author = await Author.findById(req.params.id);
+    if (!author) return missing(res);
+    res.json(author);
+});
+
+app.post('/api/authors', async (req, res) => {
+    const { name, born } = req.body;
+    const author = await Author.create({ name, born });
+    res.status(201).json(author);
+});
+
+app.patch('/api/authors/:id', requireRole('admin'), validateId, async (req, res) => {
+    const updates = {};
+
+    if (req.body.name !== undefined) {
+        updates.name = req.body.name;
+    }
+    if (req.body.born !== undefined) {
+        updates.born = req.body.born;
+    }
+    const author = await Author.findByIdAndUpdate(
+        req.params.id,
+        updates,
+        { new: true, runValidators: true }
+    );
+
+    if (!author) return missing(res);
+
+    res.json(author);
+});
+
+app.delete('/api/authors/:id', requireRole('admin'), validateId, async (req, res) => {
+    const author = await Author.findById(req.params.id);
+
+    if (!author) return missing(res);
+
+    const hasBooks = await Book.exists({ author: author._id });
+
+    if (hasBooks) {
+        return res.status(409).json({
+            error: 'Cannot delete an author with existing books'
+        });
+    }
+    await author.deleteOne();
+    res.status(204).end();
+});
 app.use('/api',(req,res)=>missing(res));
 
 app.use((err,req,res,next)=>{
