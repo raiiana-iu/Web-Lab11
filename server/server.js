@@ -25,6 +25,34 @@ function logger(req,res,next){const start=Date.now();res.on('finish',()=>console
 app.use(logger);
 app.use(cors({origin:process.env.CLIENT_ORIGIN,exposedHeaders:['X-Total-Count']}));
 app.use(express.json());
+app.post('/api/register', async (req, res) => {
+    const { email, password } = req.body || {};
+
+    if (
+        typeof email !== 'string' ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+    ) {
+        return bad(res, 'Invalid email format');
+    }
+
+    if (typeof password !== 'string' || password.length < 8) {
+        return bad(res, 'Password must contain at least 8 characters');
+    }
+
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+        return bad(res, 'Password must not exceed 72 bytes');
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    const user = await User.create({
+        email: email.trim().toLowerCase(),
+        passwordHash,
+        role: 'user'
+    });
+
+    res.status(201).json(user);
+});
 
 app.use('/api',(req,res)=>missing(res));
 
