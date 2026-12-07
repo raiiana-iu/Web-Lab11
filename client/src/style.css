@@ -1,0 +1,30 @@
+body {
+  font-family: Arial, sans-serif;
+  margin: 24px;
+  background: #f7f7f7;
+  color: #222;
+}
+main {
+  max-width: 1000px;
+  margin: auto;
+}
+
+input, select, button {
+  padding: 8px;
+  margin: 4px;
+}
+button {
+  cursor: pointer;
+}
+
+li {
+  margin: 8px 0;
+}
+form {
+  background: white;
+  padding: 12px;
+}
+
+[role=alert] {
+  color: #a00;
+}
