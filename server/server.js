@@ -141,6 +141,160 @@ app.delete('/api/authors/:id', requireRole('admin'), validateId, async (req, res
     await author.deleteOne();
     res.status(204).end();
 });
+function bookData(body) {
+    const data = {};
+    const fields = [
+        'title', 'author', 'year',
+        'genre', 'read', 'rating', 'tags'
+    ];
+    for (const field of fields) {
+        if (body[field] !== undefined) {
+            data[field] = body[field];
+        }
+    }
+    return data;
+}
+app.get('/api/books', async (req, res) => {
+    const filter = { owner: req.user._id };
+    const { genre, read, author, tag, q } = req.query;
+    if (genre) filter.genre = genre;
+    if (read === 'true' || read === 'false') {
+        filter.read = read === 'true';
+    }
+    if (author) {
+        if (!validId(author)) return bad(res, 'Invalid author id');
+        filter.author = author;
+    }
+
+    if (tag) filter.tags = tag.toLowerCase();
+
+    if (q) {
+        const search = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        filter.title = { $regex: search, $options: 'i' };
+    }
+    const allowedSort = ['title', 'year', 'rating', 'createdAt'];
+
+    const sort = allowedSort.includes(req.query.sort)
+        ? req.query.sort
+        : 'createdAt';
+
+    const order = req.query.order === 'asc' ? 1 : -1;
+
+    const limit = Math.min(
+        50,
+        Math.max(1, parseInt(req.query.limit, 10) || 10)
+    );
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+
+    const total = await Book.countDocuments(filter);
+
+    const books = await Book.find(filter)
+        .populate('author', 'name')
+        .sort({ [sort]: order })
+        .skip((page - 1) * limit)
+        .limit(limit);
+
+    res.set('X-Total-Count', String(total));
+    res.json(books);
+});
+
+app.get('/api/books/:id', validateId, async (req, res) => {
+    const book = await Book.findOne({
+        _id: req.params.id,
+        owner: req.user._id
+    }).populate('author', 'name');
+
+    if (!book) return missing(res);
+
+    res.json(book);
+});
+
+app.post('/api/books', async (req, res) => {
+    const data = bookData(req.body);
+
+    if (!validId(data.author) || !(await Author.exists({ _id: data.author }))) {
+        return bad(res, 'Invalid author');
+    }
+
+    const book = await Book.create({
+        ...data,
+        owner: req.user._id
+    });
+
+    await book.populate('author', 'name');
+
+    res.status(201).json(book);
+});
+
+async function updateBook(req, res) {
+    const book = await Book.findOne({
+        _id: req.params.id,
+        owner: req.user._id
+    });
+
+    if (!book) return missing(res);
+
+    const data = bookData(req.body);
+
+    if (data.author !== undefined) {
+        if (!validId(data.author) || !(await Author.exists({ _id: data.author }))) {
+            return bad(res, 'Invalid author');
+        }
+    }
+
+    Object.assign(book, data);
+
+    if (!book.read) book.rating = null;
+
+    await book.save();
+    await book.populate('author', 'name');
+
+    res.json(book);
+}
+
+app.put('/api/books/:id', validateId, updateBook);
+
+app.patch('/api/books/:id', validateId, updateBook);
+
+app.delete('/api/books/:id', validateId, async (req, res) => {
+    const book = await Book.findOneAndDelete({
+        _id: req.params.id,
+        owner: req.user._id
+    });
+
+    if (!book) return missing(res);
+
+    res.status(204).end();
+});
+
+app.get('/api/stats', async (req, res) => {
+    const books = await Book.find({
+        owner: req.user._id
+    });
+
+    const totalBooks = books.length;
+
+    const readCount = books.filter(book => book.read).length;
+
+    const unreadCount = totalBooks - readCount;
+
+    const ratedBooks = books.filter(
+        book => book.read && typeof book.rating === 'number'
+    );
+
+    const averageRating = ratedBooks.length
+        ? ratedBooks.reduce((sum, book) => sum + book.rating, 0)
+            / ratedBooks.length
+        : null;
+
+    res.json({
+        totalBooks,
+        readCount,
+        unreadCount,
+        averageRating
+    });
+});
 app.use('/api',(req,res)=>missing(res));
 
 app.use((err,req,res,next)=>{
