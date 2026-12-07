@@ -1,0 +1,45 @@
+import express from 'express';
+import cors from 'cors';
+import mongoose from 'mongoose';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import User from './models/User.js';
+import Author from './models/Author.js';
+import Book from './models/Book.js';
+import {requireAuth,requireRole,unauthorized} from './middleware/auth.js';
+
+if(!process.env.JWT_SECRET||process.env.JWT_SECRET.length<32){console.error('JWT_SECRET must contain at least 32 characters');process.exit(1);}
+
+const app=express();
+
+const bad=(res,error)=>res.status(400).json({error});
+
+const missing=res=>res.status(404).json({error:'Not found'});
+
+const validId=id=>typeof id==='string'&&/^[a-f0-9]{24}$/i.test(id);
+
+function validateId(req,res,next){if(!validId(req.params.id))return bad(res,'Invalid id');next();}
+
+function logger(req,res,next){const start=Date.now();res.on('finish',()=>console.log(req.method,req.originalUrl,res.statusCode,Date.now()-start+'ms'));next();}
+
+app.use(logger);
+app.use(cors({origin:process.env.CLIENT_ORIGIN,exposedHeaders:['X-Total-Count']}));
+app.use(express.json());
+
+app.use('/api',(req,res)=>missing(res));
+
+app.use((err,req,res,next)=>{
+    if(err.code===11000)return res.status(409).json({error:'Duplicate record'});
+    if(err.name==='ValidationError'||err.name==='CastError')return res.status(400).json({error:'Validation failed',details:err.message});
+    if(err.type==='entity.parse.failed')return bad(res,'Malformed JSON');
+    res.status(500).json({error:'Internal server error'});
+});
+
+try{
+    await mongoose.connect(process.env.MONGO_URI);
+    await Promise.all([User.init(),Author.init(),Book.init()]);
+    app.listen(process.env.PORT||3000,()=>console.log('Server ready'));
+}catch(e){
+    console.error('Database startup failed',e.message);
+    process.exit(1);
+}
