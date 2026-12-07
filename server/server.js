@@ -53,7 +53,42 @@ app.post('/api/register', async (req, res) => {
 
     res.status(201).json(user);
 });
+app.post('/api/login', async (req, res) => {
+    const { email, password } = req.body || {};
 
+    if (typeof email !== 'string' || typeof password !== 'string') {
+        return unauthorized(res, 'Invalid email or password');
+    }
+
+    const user = await User.findOne({
+        email: email.trim().toLowerCase()
+    }).select('+passwordHash');
+
+    if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+        return unauthorized(res, 'Invalid email or password');
+    }
+
+    const token = jwt.sign(
+        { role: user.role },
+        process.env.JWT_SECRET,
+        {
+            subject: user._id.toString(),
+            algorithm: 'HS256',
+            expiresIn: process.env.JWT_EXPIRES_IN || '1h'
+        }
+    );
+
+    res.json({ token, user });
+});
+
+app.use(
+    ['/api/me', '/api/authors', '/api/books', '/api/stats'],
+    requireAuth
+);
+
+app.get('/api/me', (req, res) => {
+    res.json(req.user);
+});
 app.use('/api',(req,res)=>missing(res));
 
 app.use((err,req,res,next)=>{
